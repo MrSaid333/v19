@@ -227,15 +227,6 @@ if [[ -n "${KERNEL_LOCALVERSION:-}" ]]; then
     make O="${OUT_DIR}" ARCH="${ARCH}" LLVM=1 LLVM_IAS=1 CC="${CC}" olddefconfig 2>&1 | tee -a "${RELEASE_DIR}/build.log"
 fi
 
-# Optional ROM-config hardening: switch off options the root patches enable by default
-# but a Xiaomi device does not need (Samsung-only hooks, SUSFS kernel-log output).
-if [[ "${USE_ROM_CONFIG:-false}" == "true" ]]; then
-    scripts/config --file "${OUT_DIR}/.config" \
-        -d KSU_SAMSUNG_DEFEX -d KSU_SAMSUNG_KDP -d KSU_SAMSUNG_RKP -d KSU_SAMSUNG_NO_PATCH_TEXT \
-        -d KSU_SUSFS_ENABLE_LOG
-    make O="${OUT_DIR}" ARCH="${ARCH}" LLVM=1 LLVM_IAS=1 CC="${CC}" olddefconfig 2>&1 | tee -a "${RELEASE_DIR}/build.log"
-fi
-
 if ! grep -q '^CONFIG_KSU=y$' "${OUT_DIR}/.config"; then
     echo "::error::CONFIG_KSU is not enabled in the final kernel config"
     exit 1
