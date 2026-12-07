@@ -267,7 +267,17 @@ if [[ "${LTO}" == "thin" && "${THINLTO_WRAPPER:-false}" == "true" ]]; then
 fi
 
 echo "Build targets: ${targets[*]}" | tee -a "${RELEASE_DIR}/build.log"
-make -j"${JOBS}" O="${OUT_DIR}" ARCH="${ARCH}" LLVM=1 LLVM_IAS=1 CC="${CC}" "${make_extra[@]}" "${targets[@]}" 2>&1 | tee -a "${RELEASE_DIR}/build.log"
+if ! make -j"${JOBS}" O="${OUT_DIR}" ARCH="${ARCH}" LLVM=1 LLVM_IAS=1 CC="${CC}" "${make_extra[@]}" "${targets[@]}" 2>&1 | tee -a "${RELEASE_DIR}/build.log"; then
+    # A parallel build buries the real failure far above make's closing
+    # "__sub-make Error 2" lines. Print the first real errors, then redo the
+    # build serially (everything already compiled is skipped) so the failing
+    # command is the last thing shown.
+    echo "::error::Kernel build failed - first real errors:"
+    grep -n -m15 -E 'error:|Error 1|\*\*\* |No such file|undefined (symbol|reference)|Killed|No space left|cannot find|not found' "${RELEASE_DIR}/build.log" || true
+    echo "---- serial re-run to isolate the failing command ----"
+    make -j1 O="${OUT_DIR}" ARCH="${ARCH}" LLVM=1 LLVM_IAS=1 CC="${CC}" "${make_extra[@]}" "${targets[@]}" 2>&1 | tail -n 60 || true
+    exit 1
+fi
 
 image_path="${OUT_DIR}/arch/arm64/boot/Image"
 
