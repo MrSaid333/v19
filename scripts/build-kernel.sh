@@ -218,6 +218,21 @@ make O="${OUT_DIR}" ARCH="${ARCH}" LLVM=1 LLVM_IAS=1 CC="${CC}" olddefconfig 2>&
 if [[ -n "${KERNEL_LOCALVERSION:-}" ]]; then
     echo "Forcing CONFIG_LOCALVERSION=${KERNEL_LOCALVERSION}" | tee -a "${RELEASE_DIR}/build.log"
     scripts/config --file "${OUT_DIR}/.config" --set-str LOCALVERSION "${KERNEL_LOCALVERSION}" -d LOCALVERSION_AUTO
+    # With LOCALVERSION_AUTO off, scripts/setlocalversion appends a "+" to the release
+    # whenever the git tree is dirty (it always is after KSU/SUSFS patching). That "+"
+    # changes vermagic and makes the kernel reject every vendor module. An empty
+    # .scmversion file plus an explicitly set (empty) LOCALVERSION disables it.
+    : > .scmversion
+    export LOCALVERSION=""
+    make O="${OUT_DIR}" ARCH="${ARCH}" LLVM=1 LLVM_IAS=1 CC="${CC}" olddefconfig 2>&1 | tee -a "${RELEASE_DIR}/build.log"
+fi
+
+# Optional ROM-config hardening: switch off options the root patches enable by default
+# but a Xiaomi device does not need (Samsung-only hooks, SUSFS kernel-log output).
+if [[ "${USE_ROM_CONFIG:-false}" == "true" ]]; then
+    scripts/config --file "${OUT_DIR}/.config" \
+        -d KSU_SAMSUNG_DEFEX -d KSU_SAMSUNG_KDP -d KSU_SAMSUNG_RKP -d KSU_SAMSUNG_NO_PATCH_TEXT \
+        -d KSU_SUSFS_ENABLE_LOG
     make O="${OUT_DIR}" ARCH="${ARCH}" LLVM=1 LLVM_IAS=1 CC="${CC}" olddefconfig 2>&1 | tee -a "${RELEASE_DIR}/build.log"
 fi
 
@@ -369,6 +384,14 @@ popd > /dev/null
 # running ROM (`uname -r`, `zcat /proc/config.gz`, `modinfo -F vermagic <vendor .ko>`).
 cp -f "${OUT_DIR}/.config" "${RELEASE_DIR}/kernel.config" 2>/dev/null || true
 cp -f "${OUT_DIR}/include/config/kernel.release" "${RELEASE_DIR}/kernel.release" 2>/dev/null || true
+if [[ -n "${KERNEL_LOCALVERSION:-}" ]]; then
+    built_release="$(cat "${RELEASE_DIR}/kernel.release" 2>/dev/null || true)"
+    if [[ "${built_release}" != *"${KERNEL_LOCALVERSION}" ]]; then
+        echo "::error::Kernel release is '${built_release}' but must end exactly with '${KERNEL_LOCALVERSION}'. The ROM's modules would be rejected, so no zip is produced."
+        exit 1
+    fi
+    echo "Kernel release verified: ${built_release}" | tee -a "${RELEASE_DIR}/build.log"
+fi
 {
     echo "kernel_release=$(cat "${RELEASE_DIR}/kernel.release" 2>/dev/null || echo unknown)"
     grep -E '^(# )?CONFIG_(MODVERSIONS|MODULE_SIG|MODULE_SIG_PROTECT|MODULE_SIG_FORCE|MODULE_SIG_ALL|TRIM_UNUSED_KSYMS|UNUSED_KSYMS_WHITELIST|LOCALVERSION|LOCALVERSION_AUTO|LTO_CLANG_THIN|LTO_CLANG_FULL|CFI_CLANG|MODULE_UNLOAD|MODULE_FORCE_LOAD|KSU|KSU_SUSFS|NOMOUNT)[ =]' "${OUT_DIR}/.config" || true
