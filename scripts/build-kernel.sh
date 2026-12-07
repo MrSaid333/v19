@@ -369,15 +369,22 @@ if [[ "${USE_CCACHE}" == "true" ]] && command -v ccache > /dev/null 2>&1; then
     ccache -s | tee "${RELEASE_DIR}/ccache-stats.txt" || true
 fi
 
-popd > /dev/null
-
 # Diagnostics for module-compatibility debugging: compare these against the
 # running ROM (`uname -r`, `zcat /proc/config.gz`, `modinfo -F vermagic <vendor .ko>`).
 cp -f "${OUT_DIR}/.config" "${RELEASE_DIR}/kernel.config" 2>/dev/null || true
-cp -f "${OUT_DIR}/include/config/kernel.release" "${RELEASE_DIR}/kernel.release" 2>/dev/null || true
+# Read the release straight from the built Image (the string the module loader compares),
+# falling back to the generated header. This is the ground truth, unlike a side file.
+built_release=""
+if [[ -f "${OUT_DIR}/arch/arm64/boot/Image" ]]; then
+    built_release="$(grep -a -m1 -o 'Linux version [^ ]*' "${OUT_DIR}/arch/arm64/boot/Image" | awk '{print $3}' || true)"
+fi
+if [[ -z "${built_release}" && -f "${OUT_DIR}/include/generated/utsrelease.h" ]]; then
+    built_release="$(sed -nE 's/^#define UTS_RELEASE "(.*)"/\1/p' "${OUT_DIR}/include/generated/utsrelease.h" | head -n1)"
+fi
+printf '%s\n' "${built_release}" > "${RELEASE_DIR}/kernel.release"
+echo "Built kernel release: '${built_release}'" | tee -a "${RELEASE_DIR}/build.log"
 if [[ -n "${KERNEL_LOCALVERSION:-}" ]]; then
-    built_release="$(cat "${RELEASE_DIR}/kernel.release" 2>/dev/null || true)"
-    if [[ "${built_release}" != *"${KERNEL_LOCALVERSION}" ]]; then
+    if [[ -z "${built_release}" || "${built_release}" != *"${KERNEL_LOCALVERSION}" ]]; then
         echo "::error::Kernel release is '${built_release}' but must end exactly with '${KERNEL_LOCALVERSION}'. The ROM's modules would be rejected, so no zip is produced."
         exit 1
     fi
@@ -387,3 +394,5 @@ fi
     echo "kernel_release=$(cat "${RELEASE_DIR}/kernel.release" 2>/dev/null || echo unknown)"
     grep -E '^(# )?CONFIG_(MODVERSIONS|MODULE_SIG|MODULE_SIG_PROTECT|MODULE_SIG_FORCE|MODULE_SIG_ALL|TRIM_UNUSED_KSYMS|UNUSED_KSYMS_WHITELIST|LOCALVERSION|LOCALVERSION_AUTO|LTO_CLANG_THIN|LTO_CLANG_FULL|CFI_CLANG|MODULE_UNLOAD|MODULE_FORCE_LOAD|KSU|KSU_SUSFS|NOMOUNT)[ =]' "${OUT_DIR}/.config" || true
 } | tee -a "${RELEASE_DIR}/build.log"
+
+popd > /dev/null
