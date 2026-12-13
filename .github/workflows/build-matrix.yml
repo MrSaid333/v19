@@ -679,7 +679,7 @@ jobs:
 
       - name: Generate artifact attestation
         if: ${{ inputs.create_flashable_zip }}
-        uses: actions/attest@281a49d4cbb0a72c9575a50d18f6deb515a11deb # v4
+        uses: actions/attest@883316c9a633211613c50ae9d2fc9d0aadbc7fb6 # v4
         with:
           subject-path: kernel-source/release/*.zip
 
